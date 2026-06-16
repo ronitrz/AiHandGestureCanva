@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AuraCanvas — AI Gesture Paint</title>
+  <meta name="description" content="Paint with your hands using AI gesture recognition powered by MediaPipe Hands" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+
+  <!-- MediaPipe Hands — standalone, no TF.js needed, most accurate available -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>
+</head>
+<body>
+
+  <!-- ── Paint surface (white background) ── -->
+  <canvas id="paint"></canvas>
+
+  <!-- ── Subtle dot-grid bg ── -->
+  <div class="grid-bg"></div>
+
+  <!-- ── Floating Gesture + Tool HUD (follows finger in real time) ── -->
+  <div id="gestureHud" class="gesture-hud">
+    <span id="hudIcon" class="hud-icon">✍️</span>
+    <div class="hud-body">
+      <span id="hudGesture" class="hud-gesture-name">Draw</span>
+      <span id="hudTool"    class="hud-tool-name">Solid</span>
+    </div>
+    <span id="hudColor" class="hud-color-dot"></span>
+  </div>
+
+  <!-- ── Cursor ring for hover-to-click ── -->
+  <div id="cursor" class="cursor">
+    <svg width="52" height="52" class="ring-svg">
+      <circle id="ringCircle" cx="26" cy="26" r="21"
+              fill="none" stroke="#6366f1" stroke-width="3"
+              stroke-dasharray="131.9" stroke-dashoffset="131.9"
+              stroke-linecap="round" transform="rotate(-90 26 26)" />
+    </svg>
+    <div class="cursor-dot"></div>
+  </div>
+
+  <!-- ── App UI Shell ── -->
+  <div class="ui">
+
+    <!-- Header -->
+    <header class="header card">
+      <div class="brand">
+        <span class="orb"></span>
+        <h1>AURA<span class="hi">CANVAS</span></h1>
+      </div>
+      <div id="status" class="status">
+        <span class="dot yellow"></span>
+        <span id="statusText">Loading model…</span>
+      </div>
+    </header>
+
+    <!-- Left toolbar -->
+    <aside class="toolbar card">
+
+      <section class="section">
+        <p class="label">Brush</p>
+        <div class="tools">
+          <button class="tool active" data-tool="solid"    id="t-solid">    <span class="ti">●</span> Solid     </button>
+          <button class="tool"        data-tool="neon"     id="t-neon">     <span class="ti">◈</span> Neon      </button>
+          <button class="tool"        data-tool="rainbow"  id="t-rainbow">  <span class="ti">◉</span> Rainbow   </button>
+          <button class="tool"        data-tool="particle" id="t-particle"> <span class="ti">✦</span> Particles </button>
+          <button class="tool"        data-tool="eraser"   id="t-eraser">   <span class="ti">◻</span> Eraser    </button>
+        </div>
+      </section>
+
+      <section class="section">
+        <p class="label">Color</p>
+        <div class="swatches" id="swatches">
+          <button class="sw active" data-c="#6366f1" style="--c:#6366f1"></button>
+          <button class="sw"        data-c="#ec4899" style="--c:#ec4899"></button>
+          <button class="sw"        data-c="#8b5cf6" style="--c:#8b5cf6"></button>
+          <button class="sw"        data-c="#10b981" style="--c:#10b981"></button>
+          <button class="sw"        data-c="#f59e0b" style="--c:#f59e0b"></button>
+          <button class="sw"        data-c="#111827" style="--c:#111827"></button>
+          <label class="sw custom-sw" title="Custom color">
+            <input type="color" id="colorPicker" value="#6366f1" />
+            <span>+</span>
+          </label>
+        </div>
+      </section>
+
+      <section class="section">
+        <p class="label">Size <span id="sizeLabel" class="mono">16</span>px</p>
+        <input type="range" id="sizeSlider" min="2" max="80" value="16" class="slider" />
+      </section>
+
+      <section class="section actions">
+        <button class="btn-clear" id="btnClear">🗑 Clear</button>
+        <button class="btn-save"  id="btnSave">💾 Save</button>
+      </section>
+
+    </aside>
+
+    <!-- Camera preview (top-right) -->
+    <div class="cam-card card" id="camCard">
+      <div class="cam-title">
+        <span>Camera</span>
+        <span id="handBadge" class="badge">No hands</span>
+      </div>
+      <!-- video hidden; we draw frames to camCanvas ourselves -->
+      <video id="video" autoplay muted playsinline></video>
+      <canvas id="camCanvas"></canvas>
+    </div>
+
+    <!-- Gesture reference (bottom-right) -->
+    <div class="ref card">
+      <p class="label" style="margin-bottom:8px">Gestures</p>
+      <div class="ref-row" id="g-draw">  <span>👆</span><span><b>Draw</b> — index finger only</span></div>
+      <div class="ref-row" id="g-hover"> <span>✌️</span><span><b>Select</b> — index + middle (hold 1s)</span></div>
+      <div class="ref-row" id="g-erase"> <span>🖐️</span><span><b>Erase</b> — open hand</span></div>
+      <div class="ref-row" id="g-pause"> <span>✊</span><span><b>Pause</b> — fist</span></div>
+    </div>
+
+    <!-- Toast notification -->
+    <div id="toast" class="toast">
+      <span id="toastIcon">✨</span>
+      <span id="toastMsg">Loading…</span>
+    </div>
+
+  </div><!-- /ui -->
+
+  <!-- Debug panel (bottom-left) -->
+  <div id="dbg">
+    <div class="dbg-head">
+      <span>Debug</span>
+      <button onclick="document.getElementById('dbg').style.display='none'">✕</button>
+    </div>
+    <div id="dbgLog"></div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

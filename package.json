@@ -1,0 +1,7 @@
+{
+  "name": "aura-canvas",
+  "version": "2.0.0",
+  "scripts": {
+    "dev": "npx -y http-server . -p 3000 -o --cors"
+  }
+}
